@@ -6,6 +6,8 @@ import {
   ScrollView,
   Alert,
   TouchableOpacity,
+  Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -17,6 +19,7 @@ import {
   getQuestionsByQuestionnaire,
   createResponse,
   saveAnswer,
+  saveAnswersBatch,
   hasUserAnsweredQuestionnaire,
 } from '../database/firebaseDatabase';
 
@@ -34,6 +37,8 @@ const SurveyScreen = ({ navigation, route }) => {
   const [loading, setLoading] = useState(false);
   const [showIntro, setShowIntro] = useState(true);
   const [hasAlreadyAnswered, setHasAlreadyAnswered] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitProgress, setSubmitProgress] = useState('');
 
   // Verificar se um questionário foi passado como parâmetro
   const questionnaireFromParams = route?.params?.questionnaire;
@@ -176,7 +181,10 @@ const SurveyScreen = ({ navigation, route }) => {
   };
 
   const submitSurvey = async (lastAnswer = null) => {
-    setLoading(true);
+    // Mostrar modal de envio imediatamente
+    setIsSubmitting(true);
+    setSubmitProgress('Preparando envio...');
+    
     try {
       console.log('🚀 Iniciando submissão da pesquisa...');
       
@@ -189,6 +197,7 @@ const SurveyScreen = ({ navigation, route }) => {
       console.log('📝 Respostas finais:', finalAnswers);
 
       // Criar resposta
+      setSubmitProgress('Registrando participação...');
       console.log('📝 Criando sessão de resposta...');
       const responseId = await createResponse(
         selectedQuestionnaire.id,
@@ -199,10 +208,14 @@ const SurveyScreen = ({ navigation, route }) => {
 
       console.log('✅ Sessão criada:', responseId);
 
-      // Salvar cada resposta
-      console.log('💾 Salvando respostas individuais...');
+      // Preparar todas as respostas para envio em batch
+      setSubmitProgress('Enviando respostas...');
+      console.log('💾 Preparando respostas para envio em batch...');
+      
+      const answersToSave = [];
+      
       for (const [questionId, answer] of Object.entries(finalAnswers)) {
-        const question = questions.find(q => q.id === questionId); // Não converter para int, manter como string
+        const question = questions.find(q => q.id === questionId);
         
         if (!question) {
           console.warn(`⚠️ Questão não encontrada para ID: ${questionId}`);
@@ -219,11 +232,23 @@ const SurveyScreen = ({ navigation, route }) => {
           answerValue = answer === 'Sim' ? 1 : 0;
         }
 
-        console.log(`💾 Salvando resposta da questão ${questionId}:`, { answerText, answerValue });
-        await saveAnswer(responseId, questionId, answerText, answerValue);
+        answersToSave.push({
+          questionId,
+          answerText,
+          answerValue
+        });
       }
 
+      // Enviar todas as respostas em batch (uma única requisição)
+      console.log(`💾 Enviando ${answersToSave.length} respostas em batch...`);
+      await saveAnswersBatch(responseId, answersToSave);
+
       console.log('✅ Todas as respostas foram salvas!');
+      setSubmitProgress('Concluído!');
+      
+      // Pequeno delay para mostrar "Concluído!" antes de fechar
+      await new Promise(resolve => setTimeout(resolve, 500));
+      setIsSubmitting(false);
 
       Alert.alert(
         'Obrigado! 😊',
@@ -255,12 +280,11 @@ const SurveyScreen = ({ navigation, route }) => {
     } catch (error) {
       console.error('❌ Erro completo ao salvar respostas:', error);
       console.error('❌ Stack trace:', error.stack);
+      setIsSubmitting(false);
       Alert.alert(
         'Erro', 
         `Não foi possível salvar suas respostas.\n\nDetalhes: ${error.message}`
       );
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -413,16 +437,69 @@ const SurveyScreen = ({ navigation, route }) => {
           {/* Answer Options */}
           {currentQuestion.type === 'multiple_choice' && (
             <View style={styles.optionsContainer}>
-              {currentQuestion.options?.map((option, index) => (
-                <ElderlyButton
-                  key={index}
-                  title={option}
-                  onPress={() => handleAnswer(option)}
-                  variant="secondary"
-                  size="large"
-                  style={styles.optionButton}
-                />
-              ))}
+              {/* Verificar se é uma escala numérica (0-10, 1-5, etc.) */}
+              {(() => {
+                const options = currentQuestion.options || [];
+                // Melhorar detecção: verificar se são números (com trim para remover espaços)
+                const isNumericScale = options.length > 5 && 
+                  options.every(opt => {
+                    const trimmed = String(opt).trim();
+                    return trimmed !== '' && !isNaN(Number(trimmed));
+                  });
+                
+                console.log('🔢 Opções:', options);
+                console.log('🔢 É escala numérica?', isNumericScale);
+                
+                if (isNumericScale) {
+                  // Renderizar como escala numérica compacta em GRID
+                  return (
+                    <View style={styles.numericScaleContainer}>
+                      <View style={styles.scaleLabelsContainer}>
+                        <Text style={styles.scaleLabel}>👎 Pior</Text>
+                        <Text style={styles.scaleLabel}>Melhor 👍</Text>
+                      </View>
+                      <View style={styles.numericButtonsGrid}>
+                        {options.map((option, index) => (
+                          <TouchableOpacity
+                            key={index}
+                            style={styles.numericButton}
+                            onPress={() => handleAnswer(String(option).trim())}
+                          >
+                            <Text style={styles.numericButtonText}>{String(option).trim()}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  );
+                } else if (options.length > 4) {
+                  // Muitas opções de texto - usar botões menores em grid
+                  return (
+                    <View style={styles.manyOptionsGrid}>
+                      {options.map((option, index) => (
+                        <TouchableOpacity
+                          key={index}
+                          style={styles.gridOptionButton}
+                          onPress={() => handleAnswer(option)}
+                        >
+                          <Text style={styles.gridOptionText}>{option}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  );
+                } else {
+                  // Renderizar como botões normais para poucas opções
+                  return options.map((option, index) => (
+                    <ElderlyButton
+                      key={index}
+                      title={option}
+                      onPress={() => handleAnswer(option)}
+                      variant="secondary"
+                      size="large"
+                      style={styles.optionButton}
+                    />
+                  ));
+                }
+              })()}
             </View>
           )}
 
@@ -501,8 +578,27 @@ const SurveyScreen = ({ navigation, route }) => {
     );
   };
 
+  // Modal de envio de respostas
+  const renderSubmittingModal = () => (
+    <Modal
+      visible={isSubmitting}
+      transparent={true}
+      animationType="fade"
+    >
+      <View style={styles.modalOverlay}>
+        <View style={styles.submittingModal}>
+          <ActivityIndicator size="large" color={theme.colors.primary} />
+          <Text style={styles.submittingTitle}>Enviando Respostas</Text>
+          <Text style={styles.submittingText}>{submitProgress}</Text>
+          <Text style={styles.submittingHint}>Por favor, aguarde...</Text>
+        </View>
+      </View>
+    </Modal>
+  );
+
   return (
     <SafeAreaView style={styles.container}>
+      {renderSubmittingModal()}
       {showIntro ? renderIntro() : renderQuestion()}
     </SafeAreaView>
   );
@@ -610,6 +706,79 @@ const styles = StyleSheet.create({
   optionButton: {
     marginBottom: theme.spacing.md,
   },
+  // Estilos para escala numérica (0-10)
+  numericScaleContainer: {
+    marginTop: theme.spacing.md,
+  },
+  scaleLabelsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: theme.spacing.sm,
+    paddingHorizontal: 5,
+  },
+  scaleLabel: {
+    fontSize: theme.fonts.small || 14,
+    color: theme.colors.textSecondary,
+    fontStyle: 'italic',
+  },
+  numericButtonsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  numericButtonsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  numericButton: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    backgroundColor: theme.colors.elderlySecondary, // Laranja do tema
+    justifyContent: 'center',
+    alignItems: 'center',
+    margin: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  numericButtonText: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+  },
+  // Grid para muitas opções de texto
+  manyOptionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    marginTop: theme.spacing.sm,
+  },
+  gridOptionButton: {
+    backgroundColor: theme.colors.elderlySecondary, // Laranja do tema
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    margin: 5,
+    minWidth: 70,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  gridOptionText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    textAlign: 'center',
+  },
   yesNoContainer: {
     flexDirection: 'row',
     justifyContent: 'space-around',
@@ -660,6 +829,46 @@ const styles = StyleSheet.create({
   actionButton: {
     flex: 1,
     marginHorizontal: theme.spacing.sm,
+  },
+  // Estilos do Modal de Envio
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  submittingModal: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 40,
+    alignItems: 'center',
+    width: '85%',
+    maxWidth: 350,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 10,
+  },
+  submittingTitle: {
+    fontSize: theme.fonts.elderlyMedium,
+    fontWeight: 'bold',
+    color: theme.colors.primary,
+    marginTop: 20,
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  submittingText: {
+    fontSize: theme.fonts.elderlyRegular,
+    color: theme.colors.elderlyText,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  submittingHint: {
+    fontSize: theme.fonts.small,
+    color: theme.colors.textSecondary,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
 });
 

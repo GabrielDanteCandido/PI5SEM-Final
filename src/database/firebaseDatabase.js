@@ -323,6 +323,28 @@ export const saveAnswer = async (sessionId, questionId, answerText, answerValue 
   }
 };
 
+// Salvar múltiplas respostas de uma vez (otimizado)
+export const saveAnswersBatch = async (sessionId, answersArray) => {
+  try {
+    console.log(`💾 Salvando ${answersArray.length} respostas em batch...`);
+    
+    const result = await apiRequest('/responses/batch', 'POST', {
+      session_id: sessionId,
+      responses: answersArray.map(a => ({
+        question_id: a.questionId,
+        value: a.answerText,
+        numeric_value: a.answerValue
+      }))
+    });
+    
+    console.log(`✅ ${result.count} respostas salvas em batch!`);
+    return result;
+  } catch (error) {
+    console.error('Erro ao salvar respostas em batch:', error);
+    throw error;
+  }
+};
+
 export const saveResponse = async (questionId, userId, value) => {
   try {
     const result = await apiRequest('/responses', 'POST', {
