@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -18,21 +18,40 @@ const UserDashboard = ({ navigation, route }) => {
   const { signOut, user } = useAuth();
   const [questionnaires, setQuestionnaires] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // PROTEÇÃO: Redirecionar para login se não estiver autenticado
+  useEffect(() => {
+    if (!user && !isLoggingOut) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'Login' }],
+      });
+    }
+  }, [user, navigation, isLoggingOut]);
 
   useFocusEffect(
     React.useCallback(() => {
-      loadAvailableQuestionnaires();
-    }, [user?.id, route?.params?.refresh])
+      // Só carregar se usuário estiver logado e não estiver fazendo logout
+      if (user && user.id && !isLoggingOut) {
+        loadAvailableQuestionnaires();
+      }
+    }, [user?.id, route?.params?.refresh, isLoggingOut])
   );
 
   // Função inline para verificar se usuário respondeu (bypass cache)
   const checkUserAnswer = async (userId, questionnaireId) => {
+    // Não fazer requisição se estiver fazendo logout
+    if (isLoggingOut || !userId) {
+      return false;
+    }
+    
     try {
       console.log(`🔄 FUNÇÃO INLINE - Verificando ${userId} x ${questionnaireId}`);
       
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
       
-      const apiUrl = 'http://10.0.3.132:3000/api';
+      const apiUrl = 'http://192.168.3.134:3000/api';
       const url = `${apiUrl}/users/${userId}/questionnaires/${questionnaireId}/answered`;
       
       console.log(`🌐 URL COMPLETA: ${url}`);
@@ -66,6 +85,11 @@ const UserDashboard = ({ navigation, route }) => {
   };
 
   const loadAvailableQuestionnaires = async () => {
+    // Não carregar se estiver fazendo logout ou usuário não logado
+    if (isLoggingOut || !user || !user.id) {
+      return;
+    }
+    
     try {
       setLoading(true);
       
@@ -106,7 +130,13 @@ const UserDashboard = ({ navigation, route }) => {
       setQuestionnaires(availableQuestionnaires);
     } catch (error) {
       console.error('Erro ao carregar questionários:', error);
-      Alert.alert('Erro', 'Não foi possível carregar os questionários');
+      // Só mostrar alerta se não estiver fazendo logout e for um erro real
+      if (!isLoggingOut && user) {
+        // Não mostrar alerta para erro 401 (vai redirecionar para login)
+        if (!error.message.includes('401') && !error.message.includes('autenticação')) {
+          Alert.alert('Erro', 'Não foi possível carregar os questionários');
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -118,7 +148,15 @@ const UserDashboard = ({ navigation, route }) => {
       'Tem certeza que deseja sair?',
       [
         { text: 'Cancelar', style: 'cancel' },
-        { text: 'Sair', onPress: signOut, style: 'destructive' },
+        { 
+          text: 'Sair', 
+          onPress: async () => {
+            setIsLoggingOut(true);
+            setQuestionnaires([]); // Limpar dados antes de sair
+            await signOut();
+          }, 
+          style: 'destructive' 
+        },
       ]
     );
   };

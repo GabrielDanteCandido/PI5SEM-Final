@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LineChart, BarChart, PieChart } from 'react-native-chart-kit';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { useAuth } from '../context/AuthContext';
 import ElderlyButton from '../components/ElderlyButton';
 import { theme } from '../styles/theme';
 import {
@@ -23,13 +24,27 @@ import {
 
 const { width } = Dimensions.get('window');
 
-const ReportsScreen = () => {
+const ReportsScreen = ({ navigation }) => {
+  const { user } = useAuth();
   const [questionnaires, setQuestionnaires] = useState([]);
   const [selectedQuestionnaire, setSelectedQuestionnaire] = useState(null);
   const [statistics, setStatistics] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [questionStats, setQuestionStats] = useState({});
   const [loading, setLoading] = useState(false);
+
+  // PROTEÇÃO: Redirecionar para login se não estiver autenticado ou não for admin
+  useEffect(() => {
+    if (!user) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'Login' }],
+      });
+    } else if (user.role !== 'admin') {
+      Alert.alert('Acesso Negado', 'Você não tem permissão para acessar esta área.');
+      navigation.goBack();
+    }
+  }, [user, navigation]);
 
   useEffect(() => {
     loadQuestionnaires();

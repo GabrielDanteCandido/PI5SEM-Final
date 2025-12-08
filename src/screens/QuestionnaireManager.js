@@ -13,6 +13,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '../context/AuthContext';
 import ElderlyButton from '../components/ElderlyButton';
 import ElderlyInput from '../components/ElderlyInput';
 import { theme } from '../styles/theme';
@@ -27,6 +28,7 @@ import {
 } from '../database/firebaseDatabase';
 
 const QuestionnaireManager = ({ navigation }) => {
+  const { user } = useAuth();
   const [questionnaires, setQuestionnaires] = useState([]);
   const [questionnaireQuestions, setQuestionnaireQuestions] = useState({});
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -38,6 +40,19 @@ const QuestionnaireManager = ({ navigation }) => {
   const [questionType, setQuestionType] = useState('multiple_choice');
   const [options, setOptions] = useState(['']);
   const [loading, setLoading] = useState(false);
+
+  // PROTEÇÃO: Redirecionar para login se não estiver autenticado ou não for admin
+  useEffect(() => {
+    if (!user) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'Login' }],
+      });
+    } else if (user.role !== 'admin') {
+      Alert.alert('Acesso Negado', 'Você não tem permissão para acessar esta área.');
+      navigation.goBack();
+    }
+  }, [user, navigation]);
 
   useEffect(() => {
     loadQuestionnaires();

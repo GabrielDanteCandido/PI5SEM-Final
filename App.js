@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { Provider as PaperProvider } from 'react-native-paper';
@@ -56,7 +57,13 @@ function AppNavigator() {
   }, []);
 
   if (loading) {
-    return null; // Ou uma tela de loading
+    return (
+      <View style={loadingStyles.container}>
+        <Text style={loadingStyles.logo}>🏥 VivaMais</Text>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <Text style={loadingStyles.text}>Carregando...</Text>
+      </View>
+    );
   }
 
   return (
@@ -145,6 +152,26 @@ function AppNavigator() {
     </Stack.Navigator>
   );
 }
+
+const loadingStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: theme.colors.background,
+  },
+  logo: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: theme.colors.primary,
+    marginBottom: 20,
+  },
+  text: {
+    marginTop: 15,
+    fontSize: 18,
+    color: theme.colors.text,
+  },
+});
 
 export default function App() {
   return (

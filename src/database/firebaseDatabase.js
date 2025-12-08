@@ -110,7 +110,9 @@ export const getAllQuestionnaires = async () => {
     
     // Verificar se é um erro de rede ou autenticação
     if (error.message.includes('401')) {
-      throw new Error('Erro de autenticação. Faça login novamente.');
+      // Retornar array vazio em vez de lançar erro (pode ser logout em progresso)
+      console.log('⚠️ Erro 401 - possível logout em progresso, retornando array vazio');
+      return [];
     } else if (error.message.includes('403')) {
       throw new Error('Acesso negado. Verifique suas permissões.');
     } else if (error.message.includes('500')) {
@@ -382,7 +384,7 @@ export const registerUser = async (username, fullName, email, password, role = '
 // Função para testar conectividade com múltiplas URLs
 export const testDatabaseConnection = async () => {
   const urlsToTest = [
-    'http://172.20.10.4:3000/api', // SEU IP REAL Wi-Fi (PRINCIPAL)
+    'http://192.168.3.134:3000/api', // SEU IP REAL Wi-Fi (PRINCIPAL)
     'http://10.0.2.2:3000/api',      // Android emulator
     'http://127.0.0.1:3000/api',     // iOS simulator alternativo
     'http://10.0.3.28:3000/api',     // IP antigo (backup)

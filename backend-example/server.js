@@ -65,8 +65,10 @@ const corsOptions = {
     if (!origin) return callback(null, true);
     
     const allowedOrigins = [
+      'http://localhost:3001', //pagina web
       'http://localhost:8081',
       'http://localhost:19006', 
+      'http://10.125.129.8:8081',
       'http://172.20.10.4:8081',  // SEU IP REAL
       'http://172.20.10.4:19006', // SEU IP REAL
       'exp://172.20.10.4:19000',  // SEU IP REAL
@@ -627,6 +629,57 @@ app.post('/api/auth/register', async (req, res) => {
 
   } catch (error) {
     console.error('❌ Erro no registro:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+});
+
+// 1. Listar todos os usuários (Para a tela de Usuários)
+app.get('/api/users', authenticateToken, async (req, res) => {
+  try {
+    console.log('👥 Listando usuários...');
+    
+    // Busca todos na coleção 'users'
+    const snapshot = await db.collection('users').get();
+    const users = [];
+    
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      users.push({
+        id: doc.id,
+        username: data.username,
+        full_name: data.full_name,
+        email: data.email,
+        role: data.role,
+        is_active: data.is_active
+      });
+    });
+
+    console.log(`✅ ${users.length} usuários encontrados`);
+    res.json(users);
+
+  } catch (error) {
+    console.error('❌ Erro ao listar usuários:', error);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+});
+
+// 2. Deletar usuário
+app.delete('/api/users/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    // Segurança: Admin não pode excluir a si mesmo
+    if (req.user && id === req.user.id) {
+        return res.status(400).json({ error: 'Você não pode excluir a si mesmo.' });
+    }
+
+    console.log(`🗑️ Removendo usuário ID: ${id}`);
+    await db.collection('users').doc(id).delete();
+    
+    res.json({ message: 'Usuário removido com sucesso' });
+
+  } catch (error) {
+    console.error('❌ Erro ao deletar usuário:', error);
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
 });
@@ -1358,6 +1411,41 @@ app.get('/api/questionnaires/:id/statistics', authenticateToken, async (req, res
   }
 });
 
+app.get('/api/statistics', authenticateToken, async (req, res) => {
+  try {
+    console.log('📊 Calculando estatísticas...');
+    
+    // Conta documentos nas coleções
+    const usersSnap = await db.collection('users').get();
+    const questsSnap = await db.collection('questionnaires').get();
+    
+    // Para respostas, precisamos contar todas (pode ser pesado se tiver milhares, mas serve por agora)
+    // Se você tiver uma coleção 'responses' separada:
+    const respSnap = await db.collection('responses').get();
+    // OU se as respostas ficam dentro de sessões, conte as sessões:
+    // const respSnap = await db.collection('response_sessions').get(); 
+
+    // Filtra questionários ativos
+    let activeQuests = 0;
+    questsSnap.forEach(doc => {
+        if (doc.data().is_active !== false) activeQuests++;
+    });
+
+    const stats = {
+      totalUsers: usersSnap.size,
+      totalQuestionnaires: activeQuests,
+      totalResponses: respSnap.size // Ou 0 se não tiver respostas ainda
+    };
+
+    console.log('✅ Estatísticas:', stats);
+    res.json(stats);
+
+  } catch (error) {
+    console.error('❌ Erro stats:', error);
+    res.status(500).json({ error: 'Erro ao buscar estatísticas' });
+  }
+});
+
 // Estatísticas específicas de uma questão
 app.get('/api/questions/:questionId/statistics', authenticateToken, async (req, res) => {
   try {
@@ -1567,6 +1655,59 @@ app.get('/api/statistics', authenticateToken, async (req, res) => {
   }
 });
 
+// =========================================================
+// NOVA ROTA: DADOS DO DASHBOARD (Adicione no final do arquivo)
+// =========================================================
+
+app.get('/api/dashboard-data', authenticateToken, async (req, res) => {
+  try {
+    console.log('📊 Buscando dados para o Dashboard (Nova Rota)...');
+    
+    // 1. Contar Usuários
+    const usersSnap = await db.collection('users').get();
+    
+    // 2. Contar Questionários Ativos
+    const questsSnap = await db.collection('questionnaires').get();
+    let activeQuests = 0;
+    questsSnap.forEach(doc => {
+        const data = doc.data();
+        if (data.is_active !== false) activeQuests++;
+    });
+
+    // 3. Contar Respostas (Tenta Sessões primeiro, depois Respostas individuais)
+    let totalResponses = 0;
+    try {
+        // Tenta contar sessões (questionários completos)
+        const sessionsSnap = await db.collection('response_sessions').get();
+        totalResponses = sessionsSnap.size;
+        
+        // Se der zero, tenta contar respostas individuais como garantia
+        if (totalResponses === 0) {
+             const responsesSnap = await db.collection('responses').get();
+             totalResponses = responsesSnap.size;
+        }
+    } catch (e) {
+        console.log('Tentando contagem alternativa de respostas...');
+        const responsesSnap = await db.collection('responses').get();
+        totalResponses = responsesSnap.size;
+    }
+
+    const stats = {
+      totalUsers: usersSnap.size,
+      totalQuestionnaires: activeQuests,
+      totalResponses: totalResponses
+    };
+
+    console.log('✅ Dados do Dashboard enviados:', stats);
+    res.json(stats);
+
+  } catch (error) {
+    console.error('❌ Erro no Dashboard:', error);
+    // Retorna zero em vez de erro para não travar a tela
+    res.json({ totalUsers: 0, totalQuestionnaires: 0, totalResponses: 0 });
+  }
+});
+
 // === INICIALIZAÇÃO DO SERVIDOR ===
 
 // Função para inicializar estruturas do banco
@@ -1733,6 +1874,109 @@ process.on('unhandledRejection', (err) => {
 process.on('uncaughtException', (err) => {
   console.error('❌ Uncaught Exception:', err);
   process.exit(1);
+});
+
+// ==========================================
+// ROTA DE INTELIGÊNCIA ARTIFICIAL (INSIGHTS)
+// ==========================================
+
+const { OpenAI } = require('openai');
+
+// Configure sua chave aqui (ou deixe vazio para usar o modo Simulado Grátis)
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY || 'SUA_CHAVE_AQUI_SE_TIVER', 
+  dangerouslyAllowBrowser: true 
+});
+
+app.post('/api/generate-insights', authenticateToken, async (req, res) => {
+  try {
+    const { questionnaireId } = req.body;
+    console.log(`🧠 Gerando insights para o questionário: ${questionnaireId}`);
+
+    // 1. Busca as Perguntas e Respostas no Banco
+    const qDoc = await db.collection('questionnaires').doc(questionnaireId).get();
+    const qData = qDoc.data();
+    
+    // Busca respostas
+    // (Simplificado: busca as últimas 50 para não estourar o limite da IA)
+    const responsesSnap = await db.collection('responses')
+      .where('question_id', '>=', '') // Truque para pegar varias
+      .limit(50) 
+      .get();
+
+    // Se não tiver respostas suficientes, avisa
+    if (responsesSnap.empty) {
+        return res.json({ 
+            success: true, 
+            analysis: {
+                strengths: ["Ainda não há dados suficientes."],
+                improvements: ["Aguarde mais respostas."],
+                action_plan: ["Divulgue o questionário."]
+            }
+        });
+    }
+
+    // --- MODO: INTELIGÊNCIA ARTIFICIAL 
+    // --- MODO: INTELIGÊNCIA ARTIFICIAL 
+if (process.env.OPENAI_API_KEY) {
+    // Código para usar OpenAI aqui (se implementado)
+    console.log('Usando OpenAI para análise');
+}
+
+    // --- MODO: ANÁLISE ESTATÍSTICA (GRÁTIS - SIMULAÇÃO) ---
+    // Este algoritmo analisa os números reais do seu banco para gerar o insight
+    
+    let totalScore = 0;
+    let countRating = 0;
+    let negativeComments = 0;
+
+    responsesSnap.forEach(doc => {
+        const r = doc.data();
+        if (r.numeric_value) {
+            totalScore += r.numeric_value;
+            countRating++;
+        }
+        // Simula análise de sentimento básica
+        if (r.value && (r.value.includes('ruim') || r.value.includes('demora') || r.value.includes('não'))) {
+            negativeComments++;
+        }
+    });
+
+    const average = countRating > 0 ? (totalScore / countRating).toFixed(1) : 0;
+    
+    // Gera o texto baseado nos dados reais
+    const analysis = {
+        strengths: [],
+        improvements: [],
+        action_plan: []
+    };
+
+    if (average >= 4) {
+        analysis.strengths.push("Alta satisfação geral dos usuários (Média acima de 4.0).");
+        analysis.strengths.push("O serviço está sendo bem avaliado.");
+        analysis.action_plan.push("Manter o padrão de qualidade atual.");
+    } else {
+        analysis.improvements.push("A satisfação geral está baixa (Média abaixo de 4.0).");
+        analysis.action_plan.push("Investigar os motivos das notas baixas.");
+    }
+
+    if (negativeComments > 0) {
+        analysis.improvements.push(`Foram detectados ${negativeComments} comentários com palavras negativas.`);
+        analysis.action_plan.push("Ler os comentários de texto livre com atenção.");
+    } else {
+        analysis.strengths.push("Poucos ou nenhum comentário negativo detectado.");
+    }
+
+    // Adiciona algo genérico se faltar dados
+    if (analysis.strengths.length === 0) analysis.strengths.push("Ainda coletando dados para definir pontos fortes.");
+    
+    console.log('✅ Insights gerados com sucesso');
+    res.json({ success: true, analysis });
+
+  } catch (error) {
+    console.error('❌ Erro na IA:', error);
+    res.status(500).json({ error: 'Erro ao gerar insights' });
+  }
 });
 
 // Iniciar o servidor

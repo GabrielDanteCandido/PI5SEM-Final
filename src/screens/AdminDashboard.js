@@ -18,18 +18,51 @@ import {
 } from '../database/firebaseDatabase';
 
 const AdminDashboard = ({ navigation }) => {
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const [questionnaires, setQuestionnaires] = useState([]);
   const [statistics, setStatistics] = useState({});
   const [loading, setLoading] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // PROTEÇÃO: Redirecionar para login se não estiver autenticado ou não for admin
+  useEffect(() => {
+    if (!user && !isLoggingOut) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'Login' }],
+      });
+    } else if (user && user.role !== 'admin' && !isLoggingOut) {
+      Alert.alert(
+        'Acesso Negado',
+        'Você não tem permissão para acessar esta área.',
+        [
+          {
+            text: 'OK',
+            onPress: () => navigation.reset({
+              index: 0,
+              routes: [{ name: 'Login' }],
+            })
+          }
+        ]
+      );
+    }
+  }, [user, navigation, isLoggingOut]);
 
   useFocusEffect(
     React.useCallback(() => {
-      loadDashboardData();
-    }, [])
+      // Só carregar se usuário estiver logado e não estiver fazendo logout
+      if (user && user.role === 'admin' && !isLoggingOut) {
+        loadDashboardData();
+      }
+    }, [user, isLoggingOut])
   );
 
   const loadDashboardData = async () => {
+    // Não carregar se estiver fazendo logout ou usuário não logado
+    if (isLoggingOut || !user) {
+      return;
+    }
+    
     try {
       setLoading(true);
       const questionnaireData = await getAllQuestionnaires();
@@ -49,7 +82,12 @@ const AdminDashboard = ({ navigation }) => {
       setStatistics(stats);
     } catch (error) {
       console.error('Erro ao carregar dados do dashboard:', error);
-      Alert.alert('Erro', 'Não foi possível carregar os dados');
+      // Só mostrar alerta se não estiver fazendo logout
+      if (!isLoggingOut && user) {
+        if (!error.message.includes('401') && !error.message.includes('autenticação')) {
+          Alert.alert('Erro', 'Não foi possível carregar os dados');
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -61,7 +99,16 @@ const AdminDashboard = ({ navigation }) => {
       'Tem certeza que deseja sair?',
       [
         { text: 'Cancelar', style: 'cancel' },
-        { text: 'Sair', onPress: signOut, style: 'destructive' },
+        { 
+          text: 'Sair', 
+          onPress: async () => {
+            setIsLoggingOut(true);
+            setQuestionnaires([]); // Limpar dados antes de sair
+            setStatistics({});
+            await signOut();
+          }, 
+          style: 'destructive' 
+        },
       ]
     );
   };

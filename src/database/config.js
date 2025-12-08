@@ -16,10 +16,10 @@ export const ENV_CONFIG = {
   // URLs da API - NUNCA usar localhost no React Native!
   API_URLS: {
     production: 'https://vivamais-api.herokuapp.com/api',
-    development: 'http://10.0.3.132:3000/api', // SEU IP REAL Wi-Fi
+    development: 'http://192.168.3.134:3000/api', // SEU IP REAL Wi-Fi
     android_emulator: 'http://10.0.2.2:3000/api', // Para Android Emulator
-    ios_simulator: 'http://10.0.3.132:3000/api', // Para iOS Simulator - usando IP real
-    local: 'http://10.0.3.132:3000/api',
+    ios_simulator: 'http://192.168.3.134:3000/api', // Para iOS Simulator - usando IP real
+    local: 'http://192.168.3.134:3000/api',
     staging: 'https://vivamais-api-staging.herokuapp.com/api'
   },
   

@@ -38,7 +38,29 @@ const SurveyScreen = ({ navigation, route }) => {
   // Verificar se um questionário foi passado como parâmetro
   const questionnaireFromParams = route?.params?.questionnaire;
 
+  // PROTEÇÃO: Redirecionar para login se não estiver autenticado
   useEffect(() => {
+    if (!user) {
+      Alert.alert(
+        'Acesso Negado',
+        'Você precisa estar logado para acessar a pesquisa.',
+        [
+          {
+            text: 'Ir para Login',
+            onPress: () => navigation.reset({
+              index: 0,
+              routes: [{ name: 'Login' }],
+            })
+          }
+        ]
+      );
+    }
+  }, [user, navigation]);
+
+  useEffect(() => {
+    // Só carregar se o usuário estiver autenticado
+    if (!user) return;
+
     if (questionnaireFromParams) {
       // Se um questionário foi passado, iniciar diretamente com ele
       setShowIntro(false); // Pular a introdução imediatamente
