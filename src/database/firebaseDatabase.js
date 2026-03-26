@@ -406,7 +406,7 @@ export const registerUser = async (username, fullName, email, password, role = '
 // Função para testar conectividade com múltiplas URLs
 export const testDatabaseConnection = async () => {
   const urlsToTest = [
-    'http://192.168.3.134:3000/api', // SEU IP REAL Wi-Fi (PRINCIPAL)
+    'http://100.74.43.85:3000/api', // IP NordVPN redirecionado (PRINCIPAL)
     'http://10.0.2.2:3000/api',      // Android emulator
     'http://127.0.0.1:3000/api',     // iOS simulator alternativo
     'http://10.0.3.28:3000/api',     // IP antigo (backup)

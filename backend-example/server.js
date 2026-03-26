@@ -58,41 +58,23 @@ try {
   process.exit(1);
 }
 
-// Middleware - CORS configurado para React Native
+// Middleware - CORS configurado para React Native (aceita qualquer origem)
 const corsOptions = {
   origin: function (origin, callback) {
-    // Permitir requests sem origin (mobile apps, postman, etc.)
-    if (!origin) return callback(null, true);
-    
-    const allowedOrigins = [
-      'http://localhost:3001', //pagina web
-      'http://localhost:8081',
-      'http://localhost:19006', 
-      'http://10.125.129.8:8081',
-      'http://172.20.10.4:8081',  // SEU IP REAL
-      'http://172.20.10.4:19006', // SEU IP REAL
-      'exp://172.20.10.4:19000',  // SEU IP REAL
-      'exp://localhost:19000',
-      'http://10.0.3.28:8081',      // IP antigo (backup)
-      'http://10.0.3.28:19006',     // IP antigo (backup)  
-      'exp://10.0.3.28:19000'       // IP antigo (backup)
-    ];
-    
-    console.log(`🌐 CORS check - Origin: ${origin}`);
-    
-    if (allowedOrigins.indexOf(origin) !== -1 || !origin) {
-      callback(null, true);
-    } else {
-      console.log(`❌ CORS bloqueado para origin: ${origin}`);
-      callback(null, true); // Permitindo por enquanto para debug
-    }
+    // Permitir TODAS as origens para facilitar desenvolvimento/demonstração
+    console.log(`🌐 CORS - Origin: ${origin || 'sem origin (mobile/postman)'}`);
+    callback(null, true);
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept'],
   credentials: true
 };
 
-app.use(helmet());
+// Helmet com configuração mais permissiva para desenvolvimento
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+  crossOriginOpenerPolicy: { policy: "unsafe-none" }
+}));
 app.use(cors(corsOptions));
 app.use(express.json());
 
@@ -529,15 +511,26 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(401).json({ error: 'Usuário inativo' });
     }
 
-    // Gerar JWT
-    const token = jwt.sign(
+    // Gerar JWT com expiração curta
+    const accessToken = jwt.sign(
       { 
         id: userDoc.id,
         username: userData.username,
         role: userData.role 
       },
       process.env.JWT_SECRET || 'vivamais-secret-key',
-      { expiresIn: '24h' }
+      { expiresIn: '1h' }  // Token de acesso expira em 1 hora
+    );
+
+    // Gerar Refresh Token com expiração longa
+    const refreshToken = jwt.sign(
+      { 
+        id: userDoc.id,
+        username: userData.username,
+        type: 'refresh'
+      },
+      process.env.JWT_SECRET || 'vivamais-secret-key',
+      { expiresIn: '7d' }  // Refresh token expira em 7 dias
     );
 
     console.log(`✅ Login bem-sucedido para: ${username}`);
@@ -551,12 +544,61 @@ app.post('/api/auth/login', async (req, res) => {
         email: userData.email,
         role: userData.role
       },
-      token
+      accessToken,
+      refreshToken
     });
 
   } catch (error) {
     console.error('❌ Erro no login:', error);
     res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+});
+
+// 🔄 Refresh Token - Obter novo Access Token
+app.post('/api/auth/refresh', async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({ error: 'Refresh token é obrigatório' });
+    }
+
+    console.log('🔄 Tentativa de refresh token...');
+
+    // Verificar refresh token
+    jwt.verify(refreshToken, process.env.JWT_SECRET || 'vivamais-secret-key', (err, decoded) => {
+      if (err) {
+        console.log('❌ Refresh token inválido ou expirado:', err.message);
+        return res.status(401).json({ error: 'Refresh token inválido', details: err.message });
+      }
+
+      if (decoded.type !== 'refresh') {
+        console.log('❌ Token fornecido não é um refresh token');
+        return res.status(401).json({ error: 'Token inválido - não é um refresh token' });
+      }
+
+      // Gerar novo access token
+      const newAccessToken = jwt.sign(
+        { 
+          id: decoded.id,
+          username: decoded.username,
+          role: decoded.role
+        },
+        process.env.JWT_SECRET || 'vivamais-secret-key',
+        { expiresIn: '1h' }
+      );
+
+      console.log(`✅ Novo access token gerado para: ${decoded.username}`);
+
+      res.json({
+        success: true,
+        accessToken: newAccessToken
+      });
+    });
+
+  } catch (error) {
+    console.error('❌ Erro ao renovar token:', error);
+    res.status(500).json({ error: 'Erro ao renovar token' });
   }
 });
 
@@ -1990,17 +2032,32 @@ process.on('uncaughtException', (err) => {
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 // Configure a chave da API do Gemini
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 let genAI = null;
 let geminiModel = null;
 
-if (GEMINI_API_KEY) {
-  genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-  // Usando gemini-1.5-pro como fallback se a cota do flash estiver esgotada
-  geminiModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-  console.log('✅ Gemini AI configurado com sucesso!');
+// Debug: verificar se chave foi carregada
+console.log('🔍 DEBUG GEMINI:');
+console.log('   GEMINI_API_KEY presente?', !!GEMINI_API_KEY);
+console.log('   Comprimento:', GEMINI_API_KEY.length);
+console.log('   Começa com AIza?', GEMINI_API_KEY.startsWith('AIza'));
+if (GEMINI_API_KEY.length > 0) {
+  console.log('   Primeiros 10 chars:', GEMINI_API_KEY.substring(0, 10));
+}
+
+if (GEMINI_API_KEY && GEMINI_API_KEY.length > 20) {
+  try {
+    genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
+    // Usando gemini-2.0-flash
+    geminiModel = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+    console.log('✅ Gemini AI configurado com sucesso!');
+  } catch (initError) {
+    console.error('❌ Erro ao inicializar Gemini:', initError.message);
+    genAI = null;
+    geminiModel = null;
+  }
 } else {
-  console.log('⚠️ GEMINI_API_KEY não configurada - usando análise estatística básica');
+  console.log('⚠️ GEMINI_API_KEY não configurada corretamente - usando análise estatística básica');
 }
 
 // Função auxiliar para coletar dados completos do questionário

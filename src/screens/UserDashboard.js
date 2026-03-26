@@ -51,7 +51,7 @@ const UserDashboard = ({ navigation, route }) => {
       
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
       
-      const apiUrl = 'http://192.168.3.134:3000/api';
+      const apiUrl = 'http://100.74.43.85:3000/api';
       const url = `${apiUrl}/users/${userId}/questionnaires/${questionnaireId}/answered`;
       
       console.log(`🌐 URL COMPLETA: ${url}`);
