@@ -1,86 +1,47 @@
 # VivaMais API Backend
 
-API Backend para o aplicativo VivaMais - Sistema de Pesquisa de Satisfação para Idosos.
+API Express usada pelo painel web e pelo app, com Firestore via `firebase-admin`.
 
-## Configuração
-
-### 1. Instalar Dependências
+## Executar localmente
 
 ```bash
 cd backend-example
 npm install
-```
-
-### 2. Configurar Variáveis de Ambiente
-
-```bash
 cp .env.example .env
-# Edite o arquivo .env com suas configurações
-```
-
-### 3. Configurar Banco de Dados
-
-Execute os scripts SQL em `../src/database/azure_schema.sql` no seu Azure SQL Database.
-
-### 4. Executar o Servidor
-
-**Desenvolvimento:**
-```bash
 npm run dev
 ```
 
-**Produção:**
+Em desenvolvimento local, voce pode usar `firebase-adminsdk-key.json` na raiz da pasta.
+
+## Deploy recomendado
+
+Use Cloud Run para a API e Firebase Hosting para o frontend.
+
 ```bash
-npm start
+cd PI5SEM-Final/backend-example
+gcloud run deploy vivamais-api ^
+  --source . ^
+  --region southamerica-east1 ^
+  --allow-unauthenticated
 ```
 
-## Endpoints da API
+Variaveis obrigatorias em producao:
 
-### Autenticação
-- `POST /api/auth/login` - Login de usuário
-- `POST /api/auth/register` - Registro de usuário
+```env
+NODE_ENV=production
+JWT_SECRET=...
+ADMIN_INITIAL_PASSWORD=...
+ALLOWED_ORIGINS=https://projeto-vida-quest.web.app,https://projeto-vida-quest.firebaseapp.com
+FIREBASE_PROJECT_ID=...
+FIREBASE_PRIVATE_KEY_ID=...
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+FIREBASE_CLIENT_EMAIL=...
+FIREBASE_CLIENT_ID=...
+```
 
-### Questionários
-- `GET /api/questionnaires` - Listar questionários
-- `GET /api/questionnaires/:id` - Buscar questionário específico
-- `POST /api/questionnaires` - Criar questionário (autenticado)
+## Observacoes de producao
 
-### Questões
-- `GET /api/questionnaires/:id/questions` - Listar questões
-- `POST /api/questions` - Criar questão (autenticado)
-
-### Respostas
-- `POST /api/responses` - Salvar resposta
-- `GET /api/questionnaires/:id/responses` - Listar respostas (autenticado)
-
-### Utilitários
-- `GET /api/health` - Health check
-
-## Deploy no Azure
-
-### Azure App Service
-
-1. Crie um Azure App Service
-2. Configure as variáveis de ambiente
-3. Faça deploy do código
-4. Atualize a URL no app React Native
-
-### Azure Functions (Alternativa)
-
-Você pode converter cada endpoint em uma Azure Function para uma arquitetura serverless.
-
-## Segurança
-
-- ✅ CORS configurado
-- ✅ Helmet para cabeçalhos de segurança
-- ✅ JWT para autenticação
-- ✅ Bcrypt para hash de senhas
-- ✅ Validação de entrada
-
-## Monitoramento
-
-Configure Azure Application Insights para monitoramento em produção.
-
-## Estrutura do Banco
-
-Veja `../src/database/azure_schema.sql` para a estrutura completa das tabelas.
+- Nao use `firebase-adminsdk-key.json` no Cloud Run.
+- Nao deixe `JWT_SECRET` com valor padrao.
+- Restrinja `ALLOWED_ORIGINS` aos dominios reais do frontend.
+- Se IA estiver ativa, configure `GEMINI_API_KEY` e/ou `OPENAI_API_KEY`.

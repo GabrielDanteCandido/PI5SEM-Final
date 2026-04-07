@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "check": "node --check server.js",
     "detect-ip": "node detect-ip.js",
     "kill-port": "node kill-port.js",
     "setup": "node detect-ip.js && node kill-port.js && npm start",

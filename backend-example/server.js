@@ -14,6 +14,19 @@ require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const JWT_SECRET = process.env.JWT_SECRET || 'vivamais-secret-key';
+const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_INITIAL_PASSWORD || 'admin123';
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
+
+if (IS_PRODUCTION && !process.env.JWT_SECRET) {
+  throw new Error('JWT_SECRET precisa estar configurado em producao');
+}
+
+app.set('trust proxy', 1);
 
 // Inicializar Firebase Admin SDK
 let db;
@@ -39,6 +52,10 @@ try {
         }),
         projectId: process.env.FIREBASE_PROJECT_ID
       });
+    } else if (IS_PRODUCTION) {
+      admin.initializeApp({
+        projectId: process.env.FIREBASE_PROJECT_ID
+      });
     } else {
       // Desenvolvimento - usar arquivo de chave do serviço
       // Coloque o arquivo firebase-adminsdk-key.json na raiz do projeto
@@ -59,11 +76,27 @@ try {
 }
 
 // Middleware - CORS configurado para React Native (aceita qualquer origem)
+const isOriginAllowed = (origin) => {
+  if (!origin) {
+    return true;
+  }
+
+  if (!allowedOrigins.length) {
+    return !IS_PRODUCTION;
+  }
+
+  return allowedOrigins.includes(origin);
+};
+
 const corsOptions = {
   origin: function (origin, callback) {
     // Permitir TODAS as origens para facilitar desenvolvimento/demonstração
     console.log(`🌐 CORS - Origin: ${origin || 'sem origin (mobile/postman)'}`);
-    callback(null, true);
+    if (isOriginAllowed(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`Origem nao permitida por CORS: ${origin}`));
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept'],
@@ -77,6 +110,13 @@ app.use(helmet({
 }));
 app.use(cors(corsOptions));
 app.use(express.json());
+app.use((err, req, res, next) => {
+  if (err && err.message && err.message.includes('CORS')) {
+    return res.status(403).json({ error: err.message });
+  }
+
+  return next(err);
+});
 
 // Middleware de logging para debug
 app.use((req, res, next) => {
@@ -100,7 +140,7 @@ const authenticateToken = (req, res, next) => {
     return res.status(401).json({ error: 'Token de acesso requerido' });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET || 'vivamais-secret-key', (err, user) => {
+  jwt.verify(token, JWT_SECRET, (err, user) => {
     if (err) {
       console.log('❌ Erro na verificação do JWT:', err.message);
       console.log('🔐 Token completo:', token);
@@ -157,7 +197,7 @@ app.post('/api/init-database', async (req, res) => {
     
     if (adminSnapshot.empty) {
       console.log('👑 Criando usuário admin...');
-      const adminPassword = 'admin123';
+      const adminPassword = DEFAULT_ADMIN_PASSWORD;
       const password_hash = await bcrypt.hash(adminPassword, 12);
       
       await db.collection('users').add({
@@ -518,7 +558,7 @@ app.post('/api/auth/login', async (req, res) => {
         username: userData.username,
         role: userData.role 
       },
-      process.env.JWT_SECRET || 'vivamais-secret-key',
+      JWT_SECRET,
       { expiresIn: '1h' }  // Token de acesso expira em 1 hora
     );
 
@@ -529,7 +569,7 @@ app.post('/api/auth/login', async (req, res) => {
         username: userData.username,
         type: 'refresh'
       },
-      process.env.JWT_SECRET || 'vivamais-secret-key',
+      JWT_SECRET,
       { expiresIn: '7d' }  // Refresh token expira em 7 dias
     );
 
@@ -566,7 +606,7 @@ app.post('/api/auth/refresh', async (req, res) => {
     console.log('🔄 Tentativa de refresh token...');
 
     // Verificar refresh token
-    jwt.verify(refreshToken, process.env.JWT_SECRET || 'vivamais-secret-key', (err, decoded) => {
+    jwt.verify(refreshToken, JWT_SECRET, (err, decoded) => {
       if (err) {
         console.log('❌ Refresh token inválido ou expirado:', err.message);
         return res.status(401).json({ error: 'Refresh token inválido', details: err.message });
@@ -584,7 +624,7 @@ app.post('/api/auth/refresh', async (req, res) => {
           username: decoded.username,
           role: decoded.role
         },
-        process.env.JWT_SECRET || 'vivamais-secret-key',
+        JWT_SECRET,
         { expiresIn: '1h' }
       );
 
@@ -1989,7 +2029,7 @@ async function createAdminUser() {
     if (adminSnapshot.empty) {
       console.log('👑 Criando usuário admin...');
       
-      const adminPassword = 'admin123'; // ALTERE ISSO EM PRODUÇÃO!
+      const adminPassword = DEFAULT_ADMIN_PASSWORD;
       const password_hash = await bcrypt.hash(adminPassword, 12);
       
       await db.collection('users').add({
@@ -2004,7 +2044,7 @@ async function createAdminUser() {
       });
       
       console.log('✅ Usuário admin criado com sucesso!');
-      console.log('📝 Login: admin / Senha: admin123');
+      console.log(`📝 Login: admin / Senha: ${DEFAULT_ADMIN_PASSWORD}`);
       console.log('⚠️  ALTERE A SENHA EM PRODUÇÃO!');
     } else {
       console.log('✅ Usuário admin já existe');
